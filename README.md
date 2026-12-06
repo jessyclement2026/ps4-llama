@@ -4,8 +4,6 @@ A lightweight, self-contained local AI & LLM inference payload for the PlayStati
 
 ## Screenshots
 
-| Testing |
-| :---: | :---: | :---: |
 | ![Testing](1.png) |
 
 ## Features
