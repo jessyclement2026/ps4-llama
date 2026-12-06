@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PS4 Llama</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #2f81f7;
+    --user-bg: #1f6feb; --ai-bg: #1c2128; --danger: #da3633;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, sans-serif; height: 100vh; display: flex; flex-direction: column; }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  .brand { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+  .badges, .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+  .badge.ok { background: rgba(35,134,54,0.2); color: #3fb950; border: 1px solid #238636; }
+  .badge.warn { background: rgba(210,153,34,0.2); color: #d29922; border: 1px solid #9e6a03; }
+  .badge.game { background: rgba(47,129,247,0.2); color: #58a6ff; border: 1px solid #1f6feb; }
+  .badge.neutral { background: #21262d; color: var(--muted); border: 1px solid var(--border); }
+  select, button { background: #21262d; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { background: rgba(218,54,51,0.15); border-color: var(--danger); color: #f85149; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  #toast { display: none; background: #1f2937; color: #93c5fd; text-align: center; font-size: 13px; padding: 6px; border-bottom: 1px solid var(--border); }
+  #chat { flex: 1; overflow-y: auto; padding: 20px 16px; display: flex; flex-direction: column; gap: 14px; max-width: 860px; width: 100%; margin: 0 auto; }
+  .msg { max-width: 82%; padding: 12px 15px; border-radius: 14px; line-height: 1.5; font-size: 15px; word-wrap: break-word; }
+  .msg.user { align-self: flex-end; background: var(--user-bg); color: #fff; border-bottom-right-radius: 4px; white-space: pre-wrap; }
+  .msg.ai { align-self: flex-start; background: var(--ai-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+  .msg-body { white-space: pre-wrap; }
+  .code-wrap { margin: 8px 0; background: #0d1117; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .code-hdr { display: flex; justify-content: space-between; align-items: center; background: #161b22; padding: 4px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); }
+  .code-wrap pre { padding: 10px; overflow-x: auto; font-family: monospace; font-size: 13px; }
+  .copy-btn { padding: 2px 8px; font-size: 11px; border-radius: 6px; }
+  .meta { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 11px; color: var(--muted); margin-top: 8px; }
+  footer { background: var(--panel); border-top: 1px solid var(--border); padding: 12px 16px; }
+  .input-wrap { max-width: 860px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+  textarea { flex: 1; background: #0d1117; color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; font-size: 15px; font-family: inherit; resize: none; min-height: 44px; max-height: 140px; outline: none; }
+  textarea:focus { border-color: var(--accent); }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">PS4 Llama
+    <div class="badges">
+      <span id="modelBadge" class="badge warn">No Model Loaded</span>
+    </div>
+  </div>
+  <div class="controls">
+    <select id="modelSelect"></select>
+    <button id="loadBtn" class="primary" onclick="loadModel()">Load</button>
+    <button onclick="clearChat()">New Chat</button>
+    <a href="https://jessyclement2026.github.io/cutiefly/" target="_blank" style="text-decoration:none;"><button type="button">More Projects</button></a>
+    <button class="danger" onclick="exitApp()">Exit</button>
+  </div>
+</header>
+<div id="toast"></div>
+<div id="chat">
+  <div class="msg ai"><div class="msg-body">Ready. Load a model above and start chatting—history stays cached in PS4 RAM for fast follow-ups.</div></div>
+</div>
+<footer>
+  <div class="input-wrap">
+    <textarea id="prompt" rows="1" placeholder="Message PS4 AI... (Enter to send, Shift+Enter for new line)"></textarea>
+    <button id="sendBtn" class="primary" style="height:44px;padding:0 18px;" onclick="sendMessage()">Send</button>
+  </div>
+</footer>
+<script>
+const chatEl = document.getElementById('chat');
+const promptEl = document.getElementById('prompt');
+const sendBtn = document.getElementById('sendBtn');
+const loadBtn = document.getElementById('loadBtn');
+const toastEl = document.getElementById('toast');
+let busy = false;
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.style.display = msg ? 'block' : 'none';
+}
+
+function copyText(text, btn) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+  const orig = btn.textContent;
+  btn.textContent = 'Copied!';
+  setTimeout(() => { btn.textContent = orig; }, 1400);
+}
+
+function renderFormatted(container, raw) {
+  container.innerHTML = '';
+  const parts = raw.split('```');
+  parts.forEach((part, idx) => {
+    if (idx % 2 === 0) {
+      const span = document.createElement('span');
+      span.textContent = part;
+      container.appendChild(span);
+    } else {
+      const nl = part.indexOf('\n');
+      const lang = nl !== -1 ? part.slice(0, nl).trim() : 'code';
+      const codeStr = (nl !== -1 ? part.slice(nl + 1) : part).replace(/\n$/, '');
+      const wrap = document.createElement('div');
+      wrap.className = 'code-wrap';
+      const hdr = document.createElement('div');
+      hdr.className = 'code-hdr';
+      const lbl = document.createElement('span');
+      lbl.textContent = lang || 'code';
+      const btn = document.createElement('button');
+      btn.className = 'copy-btn';
+      btn.textContent = '📋 Copy';
+      btn.onclick = () => copyText(codeStr, btn);
+      hdr.appendChild(lbl);
+      hdr.appendChild(btn);
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.textContent = codeStr;
+      pre.appendChild(code);
+      wrap.appendChild(hdr);
+      wrap.appendChild(pre);
+      container.appendChild(wrap);
+    }
+  });
+}
+
+async function refreshStatus() {
+  try {
+    const res = await fetch('/status');
+    const st = await res.json();
+    const mb = document.getElementById('modelBadge');
+    mb.className = st.loaded ? 'badge ok' : 'badge warn';
+    mb.textContent = st.loaded || (st.locked ? ('Reboot PS4 to use again (' + (st.locked_name || 'model loaded') + ')') : 'No Model Loaded');
+    const sel = document.getElementById('modelSelect');
+    if (st.loaded || st.locked) {
+      if (loadBtn) { loadBtn.onclick = null; loadBtn.remove(); }
+      if (sel) sel.remove();
+      if (!st.loaded && st.locked) {
+        sendBtn.disabled = true;
+        promptEl.disabled = true;
+        promptEl.placeholder = 'Payload was restarted. Reboot PS4 to load and use PS4 Llama again.';
+        showToast('Session locked in RAM: Reboot your PS4 to use PS4 Llama again.');
+      }
+    } else if (sel) {
+      sel.innerHTML = '';
+      if (st.models.length === 0) {
+        sel.innerHTML = '<option value="">No .gguf in /data/llama</option>';
+      } else {
+        st.models.forEach(m => {
+          const opt = document.createElement('option');
+          opt.value = m; opt.textContent = m;
+          sel.appendChild(opt);
+        });
+      }
+    }
+
+  } catch (e) {}
+}
+async function loadModel() {
+  const m = document.getElementById('modelSelect').value;
+  if (!m || busy) return;
+  busy = true; loadBtn.disabled = true;
+  showToast('Loading ' + m + ' into PS4 RAM...');
+  const res = await fetch('/load?model=' + encodeURIComponent(m));
+  const data = await res.json();
+  showToast(data.locked ? 'Reboot PS4 to use again.' : (data.ok ? ('Loaded: ' + m) : ('Failed: ' + m)));
+  await refreshStatus();
+  busy = false; if (!data.ok && loadBtn) loadBtn.disabled = false;
+}
+
+async function exitApp() {
+  await fetch('/exit');
+  document.body.innerHTML = '<h2 style="padding:40px;font-family:sans-serif;">PS4-Llama exited cleanly.</h2>';
+}
+
+async function clearChat() {
+  if (busy) return;
+  await fetch('/clear');
+  chatEl.innerHTML = '<div class="msg ai"><div class="msg-body">Conversation cleared. KV cache reset.</div></div>';
+}
+
+function appendMsg(role, text) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + role;
+  const body = document.createElement('div');
+  body.className = 'msg-body';
+  body.textContent = text;
+  div.appendChild(body);
+  chatEl.appendChild(div);
+  chatEl.scrollTop = chatEl.scrollHeight;
+  return { div, body };
+}
+
+promptEl.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+
+async function sendMessage() {
+  const text = promptEl.value.trim();
+  if (!text || busy) return;
+  busy = true; sendBtn.disabled = true;
+  promptEl.value = '';
+  appendMsg('user', text);
+  const { div: aiDiv, body: aiBody } = appendMsg('ai', 'Thinking...');
+  let rawText = '';
+
+  try {
+    const resp = await fetch('/chat?q=' + encodeURIComponent(text));
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop();
+      for (const part of parts) {
+        if (!part.startsWith('data: ')) continue;
+        const d = JSON.parse(part.slice(6));
+        if (d.error) aiBody.textContent = 'Error: ' + d.error;
+        else if (d.token !== undefined) {
+          rawText += d.token;
+          renderFormatted(aiBody, rawText);
+          chatEl.scrollTop = chatEl.scrollHeight;
+        } else if (d.done) {
+          const meta = document.createElement('div');
+          meta.className = 'meta';
+          const stats = document.createElement('span');
+          stats.textContent = `${d.tokens} tokens • ${d.tps} tok/s • ctx ${d.ctx}/1024`;
+          const copyAll = document.createElement('button');
+          copyAll.className = 'copy-btn';
+          copyAll.textContent = '📋 Copy';
+          copyAll.onclick = () => copyText(rawText, copyAll);
+          meta.appendChild(stats);
+          meta.appendChild(copyAll);
+          aiDiv.appendChild(meta);
+        }
+      }
+    }
+  } catch (e) { aiBody.textContent = 'Connection error: ' + e; }
+  busy = false; sendBtn.disabled = false; promptEl.focus();
+}
+
+refreshStatus();
+</script>
+</body>
+</html>
